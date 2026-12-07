@@ -1,32 +1,30 @@
 graph LR
-    subgraph edge["Периферійний вузол"]
+    subgraph edge["Периферійний вузол (лінія)"]
         camera["Камера AOI"]
-        accel["Акселерометр"]
-        encoder["Енкодер швидкості"]
-        detect["Модуль детекції дефектів"]
-        vib["Модуль аналізу вібрації"]
-        buffer["Циклічний буфер (10 с)"]
-        actctrl["Керування актуатором"]
+        pipeline["Конвеєр: decode-transform-encode (ЛР2)"]
+        model["Модель ONNX int8: виріб у вікні контролю (ЛР4)"]
+        package["Сегментування HLS (ЛР2)"]
+        sensors["Вібрація, швидкість (ЛР3)"]
+        edge_broker["Брокер MQTT периферії"]
+        gateway["Шлюз: буфер outbox (ЛР3)"]
+        camera --> pipeline
+        pipeline <-->|"кадр, 10 кадр/с / кількість і рамки"| model
+        pipeline --> package
+        sensors --> edge_broker
+        edge_broker --> gateway
     end
 
-    subgraph srv["Сервер"]
-        analytics["Сервер аналітики та звітності"]
-        storage["Архів кадрів дефектів"]
-        journal["Незмінний журнал рішень"]
+    subgraph srv["Сервер цеху"]
+        webserver["Вебсервер HLS (ЛР2)"]
+        cloud_broker["Брокер MQTT сервера"]
+        collector["Підписник + SQLite (ЛР3)"]
+        dashboard["Веб-дашборд"]
+        cloud_broker --> collector
+        collector --> dashboard
     end
 
-    dashboard["Веб-дашборд"]
+    player["Плеєр hls.js (ЛР2)"]
 
-    camera --> detect
-    camera --> buffer
-    accel --> vib
-    encoder --> detect
-    detect --> actctrl
-    vib --> actctrl
-    detect --> journal
-    detect --> storage
-    buffer --> storage
-    vib --> analytics
-    detect --> analytics
-    journal --> analytics
-    analytics --> dashboard
+    package -->|HLS| webserver
+    gateway -->|"MQTT QoS 1"| cloud_broker
+    webserver --> player

@@ -1,26 +1,28 @@
 graph TB
     camera_hw["Камера AOI"]
-    accel_hw["Акселерометр"]
-    encoder_hw["Енкодер"]
-    plc_hw["ПЛК конвеєра"]
+    accel_hw["Акселерометр, енкодер"]
 
     subgraph edge_node["Периферійний пристрій (біля лінії)"]
-        edge_sw["Edge-обчислювач:<br/>детекція дефектів,<br/>аналіз вібрації,<br/>буфер, MQTT/OPC-UA клієнт"]
+        edge_sw["Edge-обчислювач: конвеєр ЛР2,
+модель ONNX int8 (ADR-0007),
+емулятор сенсорів, брокер MQTT,
+шлюз-буфер (ЛР3)"]
     end
 
-    subgraph server_node["Сервер підприємства (on-prem)"]
-        server_sw["Сервер аналітики,<br/>архів, журнал рішень,<br/>MQTT-брокер"]
+    subgraph server_node["Сервер цеху (on-prem)"]
+        server_sw["Вебсервер HLS (ЛР2),
+брокер MQTT сервера,
+підписник + SQLite (ЛР3)"]
     end
 
     subgraph clients["Клієнтські АРМ"]
-        operator_pc["АРМ оператора (браузер)"]
+        operator_pc["АРМ оператора (браузер, плеєр)"]
         quality_pc["АРМ інженера якості (браузер)"]
     end
 
     camera_hw --> edge_node
     accel_hw --> edge_node
-    encoder_hw --> edge_node
-    edge_node -->|"OPC-UA, локальна мережа"| plc_hw
-    edge_node -->|"MQTT QoS 1"| server_node
-    server_node -->|"HTTPS"| operator_pc
-    server_node -->|"HTTPS"| quality_pc
+    edge_node -->|HLS, локальна мережа| server_node
+    edge_node -->|MQTT QoS 1| server_node
+    server_node -->|HTTPS| operator_pc
+    server_node -->|HTTPS| quality_pc
