@@ -2,16 +2,20 @@
 
 Запуск з кореня репозиторію: python pipeline/pipeline.py
 Вхід:  data/source.mp4
-Вихід: data/reference.mkv, data/out/*.mp4, results/encoding.csv
+Вихід: data/reference.mkv, data/out/*.mp4, results/encoding.csv, results/people.csv
 """
 import csv
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import cv2
+
+sys.path.insert(0, "ai")  # модуль ai/detect.py
+from detect import ZONE, Detector  # noqa: E402
 
 SRC = Path("data/source.mp4")
 REF = Path("data/reference.mkv")  # еталон: перетворені кадри без втрат
@@ -33,16 +37,36 @@ VARIANTS = [
 ]
 
 
+MODEL, THREADS = "int8", 1     # після кроку 4 - варіант з ADR-0007
+ANALYSIS_FPS = 10                 # f_a, кадр/с: бюджет 1/f_a = 100 мс = L_обр (NFR-01)
+DETECTOR = Detector(MODEL, THREADS)
+state = {"boxes": [], "rows": []}  # останній результат і журнал
+
+
 def process(frame, t):
-    """Перетворення кадру: кадрування до зони контролю AOI і мітка часу.
-    У ЛР 4 сюди підключається модель ONNX (детекція дефектів)."""
+    """Виявлення виробів у зоні контролю (ЛР 4) на кадрі з камери, кадрування
+    до зони контролю (ЛР 2) і накладання рамок та мітки часу."""
     h, w = frame.shape[:2]
+    if round(t * FPS) % (FPS // ANALYSIS_FPS) == 0:    # кадр аналізу
+        start = time.perf_counter()
+        state["boxes"] = DETECTOR(frame)               # частки вихідного кадру
+        state["rows"].append((f"{t:.2f}", len(state["boxes"]),
+                              round(1000 * (time.perf_counter() - start))))
     x0, x1 = int(w * 0.12), int(w * 0.87)
     y0, y1 = int(h * 0.12), int(h * 0.87)
-    zone = frame[y0:y1, x0:x1]
-    frame = cv2.resize(zone, (w, h), interpolation=cv2.INTER_LINEAR)
-    cv2.putText(frame, f"{t:6.2f} s", (20, 50), cv2.FONT_HERSHEY_SIMPLEX,
-                1.2, (255, 255, 255), 2, cv2.LINE_AA)
+    frame = cv2.resize(frame[y0:y1, x0:x1], (w, h),
+                       interpolation=cv2.INTER_LINEAR)
+
+    def at(fx, fy):      # частки вихідного кадру -> піксель кадрованого
+        return int((fx - 0.12) / 0.75 * w), int((fy - 0.12) / 0.75 * h)
+
+    zx0, zy0, zx1, zy1 = ZONE                           # зона контролю
+    cv2.rectangle(frame, at(zx0, zy0), at(zx1, zy1), (0, 0, 255), 2)
+    for by0, bx0, by1, bx1 in state["boxes"]:           # рамки - між аналізами
+        cv2.rectangle(frame, at(bx0, by0), at(bx1, by1), (0, 255, 0), 2)
+    cv2.putText(frame, f"{t:6.2f} s  items: {len(state['boxes'])}",
+                (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255),
+                2, cv2.LINE_AA)
     return frame
 
 
@@ -117,6 +141,9 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     CSV_FILE.parent.mkdir(parents=True, exist_ok=True)
     frames = transform()
+    with open("results/people.csv", "w", newline="") as f:
+        csv.writer(f).writerows(
+            [("t_s", "people", "frame_ms")] + state["rows"])
     duration = frames / FPS
     raw_kbps = WIDTH * HEIGHT * FPS * DEPTH / 1000
     print(f"Еталон: {frames} кадрів, {duration:.1f} с, "

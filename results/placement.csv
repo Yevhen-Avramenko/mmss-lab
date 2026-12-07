@@ -1,0 +1,5 @@
+variant,runs,acc,med_ms,p95_ms,p95_ci_ms,mem_mb,cpu,dominated_by
+edge_float32,3,0.8,66.0,80.5,10.7,108.4,0.99,-
+edge_int8,3,0.933,78.6,88.0,3.0,93.1,0.99,-
+server_float32,3,0.8,962.3,1016.9,3.0,109.9,5.87,edge_float32 edge_int8
+server_int8,3,0.933,972.2,1028.5,4.9,94.9,5.87,edge_int8
